@@ -358,6 +358,13 @@ Recommended pattern:
 - Batch updates every 50 to 100 ms, as the docs recommend for high-frequency data (https://developers.cloudflare.com/durable-objects/best-practices/websockets/).
 - Persist the last seen slot or block in the object's SQLite so a reconnect can backfill the gap with one bounded `getLogs` or `getSignaturesForAddress` call.
 
+Measured on the owner's account (2026-11-10, testing-pipeline's Pipescope architecture):
+
+- The 400,000 GB-s a month is per account, not per Worker: Top-pad's devnet indexer, one always-awake `logsSubscribe` object, used about 10,300 GB-s a day (about 310,000 a month), so a second always-awake feed object on the same account goes over, and billable usage rounds up to the next million GB-s ($12.50).
+- Pipescope therefore holds its upstream socket only while a browser is connected to one of its hibernating rooms, and a cron each minute wakes the object for cursor reconciliation the rest of the time; an object with no outbound socket and no work in flight is eligible for hibernation and bills no duration.
+- Duration per namespace can be read without the dashboard from the GraphQL Analytics API: `viewer.accounts(filter:{accountTag}).durableObjectsPeriodicGroups(filter:{date_geq}) { dimensions { namespaceId date } sum { activeTime } }` (`activeTime` in microseconds; multiply seconds by 0.125 for GB-s), and `GET /accounts/{id}/workers/durable_objects/namespaces` maps namespace ids to Workers and classes.
+- `GET /accounts/{id}/subscriptions` needs a billing-read permission (a Workers-scoped token gets 403); a quicker proof of Workers Paid is any entry in `GET /accounts/{id}/containers/applications`, since Containers run only on Workers Paid.
+
 Sketch using the docs' hibernation API:
 
 ```ts
