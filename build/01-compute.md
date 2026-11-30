@@ -335,8 +335,10 @@ Sources: https://developers.cloudflare.com/workers/static-assets/, https://devel
 - It is tiered by default (lower tier near the user, upper tier shared) and collapses concurrent requests per cache key per data center, unlike the Cache API.
 - Only `GET` and `HEAD` are cached; WebSocket upgrades, custom RPC methods, cron, queue, Workflows, Tail Workers and Durable Object invocations bypass it; 520 to 526 and 206 responses are never stored; there is no purge by host and no pre-warming.
 - Billing: cache hits are billed at the normal per-request rate (including hits for static assets and Worker-to-Worker invocations), but CPU time is billed only when the Worker runs.
+- Local development (learned 2026-11-30 in testing-pipeline #283): `wrangler` 4.166 and its miniflare accept the `cache` config but do not run Workers Cache in `wrangler dev`, so a local run cannot show hits or measure what it saves; miniflare implements only the Cache API (`caches.default`).
+- The Cache API, by contrast, has no effect on a `*.workers.dev` deployment (it needs a custom domain or route), so on `workers.dev` neither cache works both locally and deployed; testing-pipeline shares its hot answers through one Durable Object per answer instead (a copy in its storage, one read per period, an isolate-memory layer in front), which behaves the same in `wrangler dev` and deployed.
 
-Sources: https://developers.cloudflare.com/workers/cache/, https://developers.cloudflare.com/workers/cache/limitations/, https://developers.cloudflare.com/workers/platform/pricing/
+Sources: https://developers.cloudflare.com/workers/cache/, https://developers.cloudflare.com/workers/cache/limitations/, https://developers.cloudflare.com/workers/platform/pricing/, https://developers.cloudflare.com/workers/runtime-apis/cache/, https://developers.cloudflare.com/r2/examples/cache-api/
 
 ### Languages
 
