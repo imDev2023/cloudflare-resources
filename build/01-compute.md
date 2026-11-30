@@ -1797,6 +1797,19 @@ Sources: https://developers.cloudflare.com/workers/platform/limits/, https://dev
 
 Sources: https://developers.cloudflare.com/workers/platform/limits/, https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/, https://developers.cloudflare.com/workers/platform/known-issues/, https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/, https://developers.cloudflare.com/workers/wrangler/configuration/
 
+### The client's address across Worker-to-Worker calls (measured 2026-11-29, testing-pipeline #269)
+
+- A Worker's plain `fetch()` to another Worker on a different zone (each `*.workers.dev` Worker counts as its own zone) reaches it with `CF-Connecting-IP: 2a06:98c0:3600::103`, Cloudflare's fixed address for cross-zone Worker subrequests, whatever headers the caller sets; so an API that rate-limits by `CF-Connecting-IP` counts every reader of a server-rendering front-end Worker under one key.
+- A request from the internet that brings its own `CF-Connecting-IP` header is refused at the edge with error 1000, so clients cannot choose the address the Worker sees.
+- Over a service binding the bound Worker sees exactly the headers the caller built: no `CF-Connecting-IP` unless the caller sets one, the caller's value when it does, and no `request.cf`; so forwarding the reader's address over a binding is safe (only Workers in the same account can bind) and needs no shared secret.
+- Without `global_fetch_strictly_public`, a `fetch()` from one Worker to another Worker of the same account on workers.dev answers 404 with error 1042; with the flag it goes out over the public path (and arrives as `2a06:98c0:3600::103`).
+- Locally, `wrangler dev` mimics this: Miniflare's outbound worker strips `CF-Connecting-IP` from a Worker's fetches (`stripCfConnectingIp`, on by default), while its entry worker sets the header only when an incoming request lacks one, so a test client can name its own address.
+- Local service bindings between two `wrangler dev` processes go through a registry of running Workers that is one per machine by default (`~/Library/Preferences/.wrangler/registry` on macOS), where the last process to start under a name wins; several checkouts running the same Worker names should each set `WRANGLER_REGISTRY_PATH` (both the caller and the callee) to a folder of their own.
+- With OpenNext, read the binding in server code with `getCloudflareContext({ async: true }).env`, and the reader's address with `headers().get("cf-connecting-ip")` from `next/headers`; a package `imports` entry with a `react-server` condition lets one client module pick a server-only transport for server components and plain `fetch` for the browser (Turbopack honours it).
+- The rate-limiting binding counts per Cloudflare location from a cache on each machine and is documented as permissive and eventually consistent: a burst of about 1,200 reads in 11 seconds on one key passed a 300-a-minute limit, so a shared key shows up only under sustained traffic.
+
+Sources: measured on throwaway Workers and on testing-pipeline's terminal-web and terminal-api (issue #269); https://developers.cloudflare.com/fundamentals/reference/http-headers/, https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/http/, https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/
+
 ### Memory, size and startup
 
 - 128 MB per isolate (JS heap plus Wasm), shared by concurrent requests in that isolate; exceeding it returns Error 1102 (`exceededMemory`), and buffering a too-large body fails with `Memory limit would be exceeded before EOF`; the docs say to stream bodies and to use Zod 4.5.0 or later.
